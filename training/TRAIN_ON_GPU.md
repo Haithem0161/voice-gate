@@ -1,12 +1,60 @@
 # TSE Model Training Guide (GPU Machine)
 
-Run these steps on a machine with an NVIDIA GPU (RTX 3080+ recommended).
-Total time: ~4-6 hours. Cost on cloud GPU: ~$2-3.
+Run these steps on a machine with an NVIDIA GPU.
+Total time: depends on GPU (see table below). Cost on cloud GPU: ~$2-3.
+
+## GPU compatibility
+
+VoiceFilterLite is small (~900K params), so VRAM is not a bottleneck --
+even 4GB cards work. Raw compute determines training time.
+
+| GPU | Recommended config | 50 epochs @ 50k mixtures | Notes |
+|-----|-------------------|--------------------------|-------|
+| RTX 4090 | default (batch=32) | ~2-3 hours | Fastest option |
+| RTX 3080 | default (batch=32) | ~4-6 hours | Reference target |
+| RTX 3060 12GB | default (batch=32) | ~8-12 hours | Works fine |
+| GTX 1660 Super 6GB | `--batch-size 24 --epochs 30` | ~8-10 hours | See tweaks below |
+| GTX 1650 4GB | `--batch-size 16 --epochs 25` | ~10-15 hours | Minimum viable |
+| CPU only | not recommended | ~24-48 hours | Use a small dataset |
+
+### GTX 1660 Super (or similar Turing cards without tensor cores)
+
+```bash
+# Slightly smaller batch to stay safe on 6GB VRAM.
+# 30 epochs converges well -- loss plateaus around epoch 20-30 anyway.
+python3 training/train.py \
+    --data-dir training/data/mixtures \
+    --embeddings-dir training/data/embeddings \
+    --epochs 30 \
+    --batch-size 24 \
+    --lr 1e-3 \
+    --output training/checkpoints
+```
+
+- ~3-4x slower than an RTX 3080 (no FP16 tensor cores)
+- Expected total: 8-10 hours for 30 epochs. Run it overnight.
+- For a faster first pass: 20k mixtures + 20 epochs = ~4-5 hours,
+  still produces a usable model for initial testing.
+
+### CUDA setup for older cards
+
+```bash
+# Make sure PyTorch uses CUDA (pip defaults to CPU wheels in some setups).
+# Use CUDA 11.8 or 12.1 -- drivers for 1660-class cards may not support 12.4+.
+pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu118
+
+# Verify CUDA is visible before training:
+python3 -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
+```
+
+Monitor `nvidia-smi` during the first epoch:
+- If VRAM hits 5.5GB+ on a 6GB card, drop `--batch-size` to 16.
+- If you see OOM, drop batch further or reduce `--segment-length` to 2.0.
 
 ## Prerequisites
 
 - Python 3.10+
-- NVIDIA GPU with CUDA support
+- NVIDIA GPU with CUDA support (4GB+ VRAM)
 - ~15 GB disk space (LibriSpeech + mixtures + checkpoints)
 
 ## Step 0: Clone and enter the repo
